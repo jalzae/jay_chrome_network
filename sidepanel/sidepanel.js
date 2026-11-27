@@ -11,6 +11,9 @@ const els = {
   statusText: $("statusText"),
   toggleBtn: $("toggleBtn"),
   filter: $("filter"),
+  methodFilter: $("methodFilter"),
+  typeFilter: $("typeFilter"),
+  statusFilter: $("statusFilter"),
   clearBtn: $("clearBtn"),
   exportHarBtn: $("exportHarBtn"),
   exportJsonBtn: $("exportJsonBtn"),
@@ -119,8 +122,9 @@ function scheduleRender() {
 }
 
 function renderRows() {
-  const filter = parseFilter(els.filter.value.trim());
-  const rows = filter ? entries.filter(filter) : entries;
+  updateFilterOptions();
+  const matches = buildMatcher();
+  const rows = matches ? entries.filter(matches) : entries;
   els.empty.style.display = entries.length ? "none" : "block";
 
   const frag = document.createDocumentFragment();
@@ -128,6 +132,72 @@ function renderRows() {
     frag.appendChild(rowEl(e));
   }
   els.reqBody.replaceChildren(frag);
+}
+
+// Populate method/type dropdowns from captured data, preserving selection.
+function updateFilterOptions() {
+  fillSelect(els.methodFilter, uniq(entries.map((e) => e.method)));
+  fillSelect(els.typeFilter, uniq(entries.map((e) => e.type)));
+}
+
+function uniq(arr) {
+  return [...new Set(arr)].sort();
+}
+
+function fillSelect(sel, values) {
+  const current = sel.value;
+  const existing = [...sel.options].map((o) => o.value);
+  const wanted = ["", ...values];
+  if (existing.length === wanted.length && existing.every((v, i) => v === wanted[i])) return;
+  sel.replaceChildren(
+    ...wanted.map((v) => {
+      const o = document.createElement("option");
+      o.value = v;
+      o.textContent = v || sel.firstElementChild?.textContent || "All";
+      return o;
+    }),
+  );
+  sel.value = wanted.includes(current) ? current : "";
+}
+
+function buildMatcher() {
+  const text = parseTextFilter(els.filter.value.trim());
+  const method = els.methodFilter.value;
+  const type = els.typeFilter.value;
+  const status = els.statusFilter.value;
+  if (!text && !method && !type && !status) return null;
+
+  return (e) => {
+    if (method && e.method !== method) return false;
+    if (type && e.type !== type) return false;
+    if (status && !statusMatches(e, status)) return false;
+    if (text && !text(e)) return false;
+    return true;
+  };
+}
+
+function statusMatches(e, status) {
+  if (status === "failed") return e.error != null || (!e.status && e.tsFinished > 0);
+  return Math.floor((e.status || 0) / 100) === Number(status[0]);
+}
+
+function parseTextFilter(raw) {
+  if (!raw) return null;
+  const m = raw.match(/^\/(.*)\/([imsu]*)$/);
+  try {
+    if (m) {
+      const re = new RegExp(m[1], m[2]);
+      return (e) => re.test(e.url) || re.test(e.method) || re.test(e.type) || re.test(String(e.status));
+    }
+    const lower = raw.toLowerCase();
+    return (e) =>
+      e.url.toLowerCase().includes(lower) ||
+      e.method.toLowerCase().includes(lower) ||
+      e.type.toLowerCase().includes(lower) ||
+      String(e.status).includes(lower);
+  } catch {
+    return null; // invalid regex - ignore text filter
+  }
 }
 
 function rowEl(e) {
@@ -155,25 +225,6 @@ function rowEl(e) {
     showDetail(e);
   });
   return tr;
-}
-
-function parseFilter(raw) {
-  if (!raw) return null;
-  const m = raw.match(/^\/(.*)\/([imsu]*)$/);
-  try {
-    if (m) {
-      const re = new RegExp(m[1], m[2]);
-      return (e) => re.test(e.url) || re.test(e.method) || re.test(e.type) || re.test(String(e.status));
-    }
-    const lower = raw.toLowerCase();
-    return (e) =>
-      e.url.toLowerCase().includes(lower) ||
-      e.method.toLowerCase().includes(lower) ||
-      e.type.toLowerCase().includes(lower) ||
-      String(e.status).includes(lower);
-  } catch {
-    return null; // invalid regex - show unfiltered
-  }
 }
 
 function renderStatus() {
@@ -215,6 +266,9 @@ function wireButtons() {
   });
 
   els.filter.addEventListener("input", scheduleRender);
+  els.methodFilter.addEventListener("change", scheduleRender);
+  els.typeFilter.addEventListener("change", scheduleRender);
+  els.statusFilter.addEventListener("change", scheduleRender);
 
   els.exportHarBtn.addEventListener("click", () => void exportData("har"));
   els.exportJsonBtn.addEventListener("click", () => void exportData("json"));

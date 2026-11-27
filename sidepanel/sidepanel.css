@@ -97,12 +97,21 @@ button.primary {
 /* ---------------------------------------------------------------- toolbar */
 
 #toolbar {
-  display: flex;
-  gap: 6px;
   padding: 6px 10px;
   border-bottom: 1px solid var(--border);
   flex: none;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
 }
+
+.toolbar-row {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+}
+
+.toolbar-row .spacer { flex: 1; }
 
 #filter {
   flex: 1;
@@ -113,6 +122,16 @@ button.primary {
   border-radius: 4px;
   background: var(--bg);
   color: var(--fg);
+}
+
+.toolbar-row select {
+  font: inherit;
+  padding: 2px 4px;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  background: var(--bg);
+  color: var(--fg);
+  max-width: 96px;
 }
 
 .error {
@@ -200,21 +219,75 @@ button.primary {
 
 #detailHead {
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   gap: 8px;
-  padding: 5px 10px;
+  padding: 6px 10px;
   border-bottom: 1px solid var(--border);
   flex: none;
 }
 
-#detailTitle {
+#detailMeta {
   flex: 1;
   min-width: 0;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  font-weight: 600;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
 }
+
+.meta-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.meta-label {
+  flex: none;
+  width: 44px;
+  color: var(--fg-dim);
+  font-size: 11px;
+  text-transform: uppercase;
+}
+
+#detailMethod.chip {
+  flex: none;
+  font-weight: 700;
+  color: var(--accent);
+}
+
+.url-text {
+  flex: 1;
+  min-width: 0;
+  font-weight: 600;
+  word-break: break-all;
+  max-height: 3em;
+  overflow: hidden;
+}
+
+/* ---------------------------------------------------------------- copy */
+
+.copy-btn {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--fg-dim);
+  cursor: pointer;
+}
+
+.copy-btn:hover { color: var(--accent); border-color: var(--border); background: var(--bg-alt); }
+.copy-btn.done { color: var(--ok); }
+
+.kv td.v { display: flex; align-items: flex-start; gap: 4px; }
+.kv td.v .v-text { flex: 1; min-width: 0; word-break: break-all; }
+.kv td.v .copy-btn { opacity: 0; }
+.kv tr:hover td.v .copy-btn { opacity: 1; }
 
 #detailTabs { display: flex; gap: 4px; padding: 5px 10px; border-bottom: 1px solid var(--border); flex: none; }
 #detailTabs button.active { border-color: var(--accent); color: var(--accent); }

@@ -1,16 +1,24 @@
-// Detail pane: Headers | Request | Response.
+// Detail pane: Headers | Request | Response. Every value copyable.
 // Reuses the SW's lazy header-merge functions (pure, no side effects).
 
 import { mergeRequestHeaders, mergeResponseHeaders } from "../background/cdp.js";
 import { prettyJson, base64ToText, toDataUrl, fmtBytes } from "./format.js";
 
 const bodyEl = document.getElementById("detailBody");
+const methodEl = document.getElementById("detailMethod");
+const urlEl = document.getElementById("detailUrl");
 let currentEntry = null;
 let currentTab = "headers";
+
+const COPY_SVG =
+  '<svg viewBox="0 0 16 16" width="12" height="12" aria-hidden="true">' +
+  '<rect x="5.5" y="5.5" width="8" height="8" rx="1.5" fill="none" stroke="currentColor" stroke-width="1.2"/>' +
+  '<path d="M10.5 3.5v-1a1 1 0 0 0-1-1h-6a1 1 0 0 0-1 1v6a1 1 0 0 0 1 1h1" fill="none" stroke="currentColor" stroke-width="1.2" opacity="0.55"/></svg>';
 
 export function show(entry) {
   currentEntry = entry;
   currentTab = "headers";
+  renderHead();
   setActiveTab("headers");
   render();
   document.getElementById("detail").classList.remove("hidden");
@@ -35,6 +43,18 @@ export async function refresh(seq) {
   }
 }
 
+// ---------------------------------------------------------------- head (method + url, separate)
+
+function renderHead() {
+  methodEl.textContent = currentEntry.method;
+  urlEl.textContent = currentEntry.url;
+  urlEl.title = currentEntry.url;
+  wireCopy(document.getElementById("copyMethodBtn"), () => currentEntry?.method);
+  wireCopy(document.getElementById("copyUrlBtn"), () => currentEntry?.url);
+}
+
+// ---------------------------------------------------------------- tabs
+
 function setActiveTab(name) {
   for (const btn of document.querySelectorAll("#detailTabs button")) {
     btn.classList.toggle("active", btn.dataset.tab === name);
@@ -42,7 +62,7 @@ function setActiveTab(name) {
 }
 
 function render() {
-  document.getElementById("detailTitle").textContent = `${currentEntry.method} ${currentEntry.url}`;
+  if (!currentEntry) return;
   switch (currentTab) {
     case "headers": renderHeaders(); break;
     case "request": renderRequestBody(); break;
@@ -50,14 +70,78 @@ function render() {
   }
 }
 
-// ---------------------------------------------------------------- headers
+// ---------------------------------------------------------------- copy helpers
 
-function kv(title, rows) {
-  if (!rows.length) return "";
-  const trs = rows
-    .map(([k, v]) => `<tr><td class="h">${esc(k)}</td><td>${esc(v)}</td></tr>`)
-    .join("");
-  return `<div class="kv"><h3>${esc(title)}</h3><table>${trs}</table></div>`;
+function copyBtn(getText, title = "Copy") {
+  const btn = document.createElement("button");
+  btn.className = "copy-btn";
+  btn.title = title;
+  btn.innerHTML = COPY_SVG;
+  btn.addEventListener("click", async (ev) => {
+    ev.stopPropagation();
+    const text = getText();
+    if (text == null) return;
+    try {
+      await navigator.clipboard.writeText(text);
+      btn.classList.add("done");
+      btn.innerHTML = "✓";
+      setTimeout(() => {
+        btn.classList.remove("done");
+        btn.innerHTML = COPY_SVG;
+      }, 800);
+    } catch {
+      btn.title = "Copy failed";
+    }
+  });
+  return btn;
+}
+
+function wireCopy(btn, getText) {
+  // onclick (not addEventListener) so repeated show() calls don't stack handlers.
+  btn.onclick = async (ev) => {
+    ev.stopPropagation();
+    const text = getText();
+    if (text == null) return;
+    try {
+      await navigator.clipboard.writeText(text);
+      btn.classList.add("done");
+      btn.innerHTML = "✓";
+      setTimeout(() => {
+        btn.classList.remove("done");
+        btn.innerHTML = COPY_SVG;
+      }, 800);
+    } catch {
+      btn.title = "Copy failed";
+    }
+  };
+}
+
+// ---------------------------------------------------------------- section builder
+
+function kvSection(title, rows) {
+  const div = document.createElement("div");
+  div.className = "kv";
+  const h = document.createElement("h3");
+  h.textContent = title;
+  div.appendChild(h);
+  const table = document.createElement("table");
+  for (const [k, v] of rows) {
+    const tr = document.createElement("tr");
+    const tdH = document.createElement("td");
+    tdH.className = "h";
+    tdH.textContent = k;
+    const tdV = document.createElement("td");
+    tdV.className = "v";
+    const text = document.createElement("span");
+    text.className = "v-text";
+    text.textContent = v;
+    text.title = v;
+    tdV.append(text, copyBtn(() => v, `Copy ${k}`));
+    tr.append(tdH, tdV);
+    table.appendChild(tr);
+  }
+  div.appendChild(table);
+  return div;
 }
 
 function renderHeaders() {
@@ -72,13 +156,11 @@ function renderHeaders() {
   if (e.fromDiskCache) general.push(["Loaded From", "disk cache"]);
   if (e.fromServiceWorker) general.push(["Loaded From", "service worker"]);
 
-  const reqHeaders = mergeRequestHeaders(e).map((h) => [h.name, h.value]);
-  const resHeaders = mergeResponseHeaders(e).map((h) => [h.name, h.value]);
-
-  bodyEl.innerHTML =
-    kv("General", general) +
-    kv("Response Headers", resHeaders) +
-    kv("Request Headers", reqHeaders);
+  bodyEl.replaceChildren(
+    kvSection("General", general),
+    kvSection("Response Headers", mergeResponseHeaders(e).map((h) => [h.name, h.value])),
+    kvSection("Request Headers", mergeRequestHeaders(e).map((h) => [h.name, h.value])),
+  );
 }
 
 // ---------------------------------------------------------------- request body
@@ -87,13 +169,23 @@ function renderRequestBody() {
   const e = currentEntry;
   const pd = e.postData;
   if (!pd || !pd.text) {
-    bodyEl.innerHTML = `<div class="muted">No request body (or body not available).</div>`;
+    bodyEl.replaceChildren(muted("No request body (or body not available)."));
     return;
   }
   const pretty = looksJson(pd.mimeType, pd.text) && prettyJson(pd.text);
-  bodyEl.innerHTML =
-    `<div class="kv"><h3>Body ${pd.mimeType ? `(${esc(pd.mimeType)})` : ""}</h3></div>` +
-    `<pre class="body">${esc(pretty || pd.text)}</pre>`;
+  const shown = pretty || pd.text;
+
+  const head = document.createElement("div");
+  head.className = "kv";
+  const h = document.createElement("h3");
+  h.textContent = `Body${pd.mimeType ? ` (${pd.mimeType})` : ""}`;
+  head.appendChild(h);
+  head.appendChild(copyBtn(() => shown, "Copy body"));
+
+  const pre = document.createElement("pre");
+  pre.className = "body";
+  pre.textContent = shown;
+  bodyEl.replaceChildren(head, pre);
 }
 
 // ---------------------------------------------------------------- response body
@@ -102,39 +194,51 @@ function renderResponseBody() {
   const e = currentEntry;
   const c = e.content;
 
-  if (e.error) {
-    bodyEl.innerHTML = `<div class="muted">Request failed: ${esc(e.error.errorText)}</div>`;
-    return;
-  }
-  if (!c) {
-    bodyEl.innerHTML = `<div class="muted">Body pending…</div>`;
-    return;
-  }
+  if (e.error) return bodyEl.replaceChildren(muted(`Request failed: ${e.error.errorText}`));
+  if (!c) return bodyEl.replaceChildren(muted("Body pending…"));
   if (c.bodySkipped) {
-    bodyEl.innerHTML =
-      `<div class="muted">Body skipped: ${esc(c.reason)}</div>` +
-      (c.mimeType ? `<div class="muted">Content-Type: ${esc(c.mimeType)}</div>` : "");
-    return;
+    const wrap = document.createElement("div");
+    wrap.className = "muted";
+    wrap.textContent = `Body skipped: ${c.reason}${c.mimeType ? ` (${c.mimeType})` : ""}`;
+    return bodyEl.replaceChildren(wrap);
   }
-  if (!c.text) {
-    bodyEl.innerHTML = `<div class="muted">Empty body.</div>`;
-    return;
-  }
+  if (!c.text) return bodyEl.replaceChildren(muted("Empty body."));
 
   const mime = c.mimeType || "";
   if (c.encoding === "base64" && mime.startsWith("image/")) {
-    bodyEl.innerHTML =
-      `<div><img class="preview" src="${toDataUrl(mime, c.text)}" alt="preview" /></div>` +
-      `<div class="muted" style="margin-top:6px">${esc(mime)}, ${fmtBytes(c.size)} <button id="saveBody">Save…</button></div>`;
+    const img = document.createElement("img");
+    img.className = "preview";
+    img.src = toDataUrl(mime, c.text);
+    img.alt = "preview";
+    const info = document.createElement("div");
+    info.className = "muted";
+    info.style.marginTop = "6px";
+    info.textContent = `${mime}, ${fmtBytes(c.size)} `;
+    info.appendChild(copyBtn(() => img.src, "Copy data URL"));
+    info.appendChild(saveBtn(e));
+    bodyEl.replaceChildren(img, info);
   } else {
     const text = c.encoding === "base64" ? base64ToText(c.text) ?? "(binary)" : c.text;
     const pretty = looksJson(mime, text) && prettyJson(text);
-    bodyEl.innerHTML =
-      `<pre class="body">${esc(pretty || text)}</pre>` +
-      `<div class="muted" style="margin-top:6px">${esc(mime || "text/plain")}, ${fmtBytes(c.size)} <button id="saveBody">Save…</button></div>`;
+    const shown = pretty || text;
+    const pre = document.createElement("pre");
+    pre.className = "body";
+    pre.textContent = shown;
+    const info = document.createElement("div");
+    info.className = "muted";
+    info.style.marginTop = "6px";
+    info.textContent = `${mime || "text/plain"}, ${fmtBytes(c.size)} `;
+    info.appendChild(copyBtn(() => shown, "Copy body"));
+    info.appendChild(saveBtn(e));
+    bodyEl.replaceChildren(pre, info);
   }
+}
 
-  document.getElementById("saveBody").addEventListener("click", () => void saveBody(e));
+function saveBtn(entry) {
+  const btn = document.createElement("button");
+  btn.textContent = "Save…";
+  btn.addEventListener("click", () => void saveBody(entry));
+  return btn;
 }
 
 async function saveBody(entry) {
@@ -148,6 +252,13 @@ async function saveBody(entry) {
 }
 
 // ---------------------------------------------------------------- helpers
+
+function muted(text) {
+  const d = document.createElement("div");
+  d.className = "muted";
+  d.textContent = text;
+  return d;
+}
 
 function looksJson(mime, text) {
   if (mime && mime.includes("json")) return true;
@@ -163,13 +274,8 @@ function guessExt(mime) {
 function downloadBlob(blob, filename) {
   const url = URL.createObjectURL(blob);
   chrome.downloads.download({ url, filename, saveAs: true }, () => {
-    // Revoke later; revoke immediately can kill the download in some builds.
     setTimeout(() => URL.revokeObjectURL(url), 10_000);
   });
-}
-
-function esc(s) {
-  return String(s ?? "").replace(/[&<>"']/g, (ch) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[ch]));
 }
 
 // ---------------------------------------------------------------- tab wiring

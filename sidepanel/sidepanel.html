@@ -18,10 +18,25 @@
   </header>
 
   <div id="toolbar">
-    <input id="filter" type="search" placeholder="Filter (text or /regex/)" />
-    <button id="clearBtn" title="Clear captured entries for this tab">Clear</button>
-    <button id="exportHarBtn" title="Export as HAR 1.2">HAR</button>
-    <button id="exportJsonBtn" title="Export raw JSON">JSON</button>
+    <div class="toolbar-row">
+      <input id="filter" type="search" placeholder="Filter (text or /regex/)" />
+    </div>
+    <div class="toolbar-row">
+      <select id="methodFilter" title="Filter by method"><option value="">Method</option></select>
+      <select id="typeFilter" title="Filter by type"><option value="">Type</option></select>
+      <select id="statusFilter" title="Filter by status">
+        <option value="">Status</option>
+        <option value="2xx">2xx</option>
+        <option value="3xx">3xx</option>
+        <option value="4xx">4xx</option>
+        <option value="5xx">5xx</option>
+        <option value="failed">Failed</option>
+      </select>
+      <span class="spacer"></span>
+      <button id="clearBtn" title="Clear captured entries for this tab">Clear</button>
+      <button id="exportHarBtn" title="Export as HAR 1.2">HAR</button>
+      <button id="exportJsonBtn" title="Export raw JSON">JSON</button>
+    </div>
   </div>
 
   <div id="error" class="error hidden"></div>
@@ -46,7 +61,18 @@
 
   <div id="detail" class="hidden">
     <div id="detailHead">
-      <div id="detailTitle"></div>
+      <div id="detailMeta">
+        <div class="meta-row">
+          <span class="meta-label">Method</span>
+          <span id="detailMethod" class="chip"></span>
+          <button id="copyMethodBtn" class="copy-btn" title="Copy method"></button>
+        </div>
+        <div class="meta-row">
+          <span class="meta-label">URL</span>
+          <span id="detailUrl" class="url-text"></span>
+          <button id="copyUrlBtn" class="copy-btn" title="Copy URL"></button>
+        </div>
+      </div>
       <button id="closeDetail" title="Close">×</button>
     </div>
     <div id="detailTabs">
