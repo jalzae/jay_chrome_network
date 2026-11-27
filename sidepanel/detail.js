@@ -2,11 +2,12 @@
 // Reuses the SW's lazy header-merge functions (pure, no side effects).
 
 import { mergeRequestHeaders, mergeResponseHeaders } from "../background/cdp.js";
-import { prettyJson, base64ToText, toDataUrl, fmtBytes } from "./format.js";
+import { prettyJson, base64ToText, toDataUrl, fmtBytes, fmtMs } from "./format.js";
 
 const bodyEl = document.getElementById("detailBody");
 const methodEl = document.getElementById("detailMethod");
 const urlEl = document.getElementById("detailUrl");
+const summaryEl = document.getElementById("detailSummary");
 let currentEntry = null;
 let currentTab = "headers";
 
@@ -43,12 +44,25 @@ export async function refresh(seq) {
   }
 }
 
-// ---------------------------------------------------------------- head (method + url, separate)
+// ---------------------------------------------------------------- head (method / url / status, separate)
 
 function renderHead() {
-  methodEl.textContent = currentEntry.method;
-  urlEl.textContent = currentEntry.url;
-  urlEl.title = currentEntry.url;
+  const e = currentEntry;
+  methodEl.textContent = e.method;
+  urlEl.textContent = e.url;
+  urlEl.title = e.url;
+  summaryEl.textContent =
+    [
+      e.status ? `${e.status} ${e.statusText}` : e.error ? e.error.errorText : "pending",
+      e.content?.size != null ? fmtBytes(e.content.size) : null,
+      e.time != null ? fmtMs(e.time) : null,
+      e.protocol || e.httpVersion,
+      e.remoteIPAddress,
+      e.fromDiskCache ? "disk cache" : null,
+    ]
+      .filter(Boolean)
+      .join(" · ");
+  summaryEl.title = summaryEl.textContent;
   wireCopy(document.getElementById("copyMethodBtn"), () => currentEntry?.method);
   wireCopy(document.getElementById("copyUrlBtn"), () => currentEntry?.url);
 }
@@ -118,7 +132,8 @@ function wireCopy(btn, getText) {
 
 // ---------------------------------------------------------------- section builder
 
-function kvSection(title, rows) {
+// joinKV: copy button copies "key: value" (header style) instead of value only.
+function kvSection(title, rows, joinKV = false) {
   const div = document.createElement("div");
   div.className = "kv";
   const h = document.createElement("h3");
@@ -136,7 +151,8 @@ function kvSection(title, rows) {
     text.className = "v-text";
     text.textContent = v;
     text.title = v;
-    tdV.append(text, copyBtn(() => v, `Copy ${k}`));
+    const copyText = joinKV ? `${k}: ${v}` : v;
+    tdV.append(text, copyBtn(() => copyText, joinKV ? `Copy "${k}: ${v}"` : `Copy ${k}`));
     tr.append(tdH, tdV);
     table.appendChild(tr);
   }
@@ -156,11 +172,77 @@ function renderHeaders() {
   if (e.fromDiskCache) general.push(["Loaded From", "disk cache"]);
   if (e.fromServiceWorker) general.push(["Loaded From", "service worker"]);
 
+  const actions = document.createElement("div");
+  actions.className = "action-row";
+  actions.appendChild(fetchBtn(e));
+  actions.appendChild(curlBtn(e));
+
   bodyEl.replaceChildren(
+    actions,
     kvSection("General", general),
-    kvSection("Response Headers", mergeResponseHeaders(e).map((h) => [h.name, h.value])),
-    kvSection("Request Headers", mergeRequestHeaders(e).map((h) => [h.name, h.value])),
+    kvSection("Response Headers", mergeResponseHeaders(e).map((h) => [h.name, h.value]), true),
+    kvSection("Request Headers", mergeRequestHeaders(e).map((h) => [h.name, h.value]), true),
   );
+}
+
+// ---------------------------------------------------------------- copy as fetch / cURL (native Network style)
+
+function fetchBtn(e) {
+  const btn = document.createElement("button");
+  btn.textContent = "Copy as fetch";
+  btn.title = "Copy a fetch() snippet replaying this request";
+  btn.addEventListener("click", async () => {
+    try {
+      await navigator.clipboard.writeText(buildFetchCode(e));
+      flashLabel(btn, "Copied ✓");
+    } catch { btn.title = "Copy failed"; }
+  });
+  return btn;
+}
+
+function curlBtn(e) {
+  const btn = document.createElement("button");
+  btn.textContent = "Copy as cURL";
+  btn.title = "Copy a cURL command replaying this request";
+  btn.addEventListener("click", async () => {
+    try {
+      await navigator.clipboard.writeText(buildCurlCode(e));
+      flashLabel(btn, "Copied ✓");
+    } catch { btn.title = "Copy failed"; }
+  });
+  return btn;
+}
+
+function flashLabel(btn, label) {
+  const orig = btn.textContent;
+  btn.textContent = label;
+  setTimeout(() => { btn.textContent = orig; }, 800);
+}
+
+function buildFetchCode(e) {
+  const headers = {};
+  for (const h of mergeRequestHeaders(e)) headers[h.name] = h.value;
+  const opts = {
+    headers,
+    referrer: "client",
+    referrerPolicy: "strict-origin-when-cross-origin",
+    body: e.postData?.text || null,
+    method: e.method,
+    mode: "cors",
+  };
+  return `fetch(${JSON.stringify(e.url)}, ${JSON.stringify(opts, null, 2)});`;
+}
+
+function buildCurlCode(e) {
+  const parts = [`curl ${shellQuote(e.url)}`];
+  if (e.method !== "GET") parts.push(`-X ${e.method}`);
+  for (const h of mergeRequestHeaders(e)) parts.push(`-H ${shellQuote(`${h.name}: ${h.value}`)}`);
+  if (e.postData?.text) parts.push(`--data-raw ${shellQuote(e.postData.text)}`);
+  return parts.join(" \\\n  ");
+}
+
+function shellQuote(s) {
+  return `'${String(s).replace(/'/g, `'\\''`)}'`;
 }
 
 // ---------------------------------------------------------------- request body
@@ -174,18 +256,18 @@ function renderRequestBody() {
   }
   const pretty = looksJson(pd.mimeType, pd.text) && prettyJson(pd.text);
   const shown = pretty || pd.text;
-
-  const head = document.createElement("div");
-  head.className = "kv";
-  const h = document.createElement("h3");
-  h.textContent = `Body${pd.mimeType ? ` (${pd.mimeType})` : ""}`;
-  head.appendChild(h);
-  head.appendChild(copyBtn(() => shown, "Copy body"));
+  const actions = document.createElement("div");
+  actions.className = "action-row";
+  actions.append(
+    copyActionBtn(() => pd.text, "Copy raw", "Copy raw body"),
+    pretty ? copyActionBtn(() => pretty, "Copy pretty", "Copy pretty-printed JSON") : null,
+  );
+  actions.append(spacer(), copyBtn(() => shown, "Copy shown"));
 
   const pre = document.createElement("pre");
   pre.className = "body";
   pre.textContent = shown;
-  bodyEl.replaceChildren(head, pre);
+  bodyEl.replaceChildren(actions, pre);
 }
 
 // ---------------------------------------------------------------- response body
@@ -210,13 +292,13 @@ function renderResponseBody() {
     img.className = "preview";
     img.src = toDataUrl(mime, c.text);
     img.alt = "preview";
-    const info = document.createElement("div");
+    const actions = document.createElement("div");
+    actions.className = "action-row";
+    const info = document.createElement("span");
     info.className = "muted";
-    info.style.marginTop = "6px";
     info.textContent = `${mime}, ${fmtBytes(c.size)} `;
-    info.appendChild(copyBtn(() => img.src, "Copy data URL"));
-    info.appendChild(saveBtn(e));
-    bodyEl.replaceChildren(img, info);
+    actions.append(info, spacer(), copyBtn(() => img.src, "Copy data URL"), saveBtn(e));
+    bodyEl.replaceChildren(img, actions);
   } else {
     const text = c.encoding === "base64" ? base64ToText(c.text) ?? "(binary)" : c.text;
     const pretty = looksJson(mime, text) && prettyJson(text);
@@ -224,14 +306,39 @@ function renderResponseBody() {
     const pre = document.createElement("pre");
     pre.className = "body";
     pre.textContent = shown;
-    const info = document.createElement("div");
+    const actions = document.createElement("div");
+    actions.className = "action-row";
+    const info = document.createElement("span");
     info.className = "muted";
-    info.style.marginTop = "6px";
     info.textContent = `${mime || "text/plain"}, ${fmtBytes(c.size)} `;
-    info.appendChild(copyBtn(() => shown, "Copy body"));
-    info.appendChild(saveBtn(e));
-    bodyEl.replaceChildren(pre, info);
+    actions.append(
+      info,
+      spacer(),
+      copyActionBtn(() => text, "Copy raw", "Copy raw body text"),
+      pretty ? copyActionBtn(() => pretty, "Copy pretty", "Copy pretty-printed JSON") : null,
+      saveBtn(e),
+    );
+    bodyEl.replaceChildren(pre, actions);
   }
+}
+
+function copyActionBtn(getText, label, title) {
+  const btn = document.createElement("button");
+  btn.textContent = label;
+  btn.title = title || label;
+  btn.addEventListener("click", async () => {
+    try {
+      await navigator.clipboard.writeText(getText());
+      flashLabel(btn, "Copied ✓");
+    } catch { btn.title = "Copy failed"; }
+  });
+  return btn;
+}
+
+function spacer() {
+  const s = document.createElement("span");
+  s.className = "spacer";
+  return s;
 }
 
 function saveBtn(entry) {

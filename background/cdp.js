@@ -35,10 +35,14 @@ export async function detachAndDisable(tabId) {
 }
 
 // Called from onDetach (user cancel / target closed) - authoritative.
-export async function handleDetached(tabId) {
+export async function handleDetached(tabId, reason) {
   attached.delete(tabId);
   inflight.delete(tabId);
   await clearTabState(tabId);
+  // Remember explicit cancel so auto-attach doesn't fight the user.
+  if (reason === "canceled_by_user") {
+    await setTabState(tabId, { declined: true });
+  }
   setBadge(tabId, "");
 }
 

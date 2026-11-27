@@ -27,6 +27,7 @@ let entries = [];
 let meta = null;
 let attached = false;
 let renderTimer = null;
+const autoAttachTried = new Set(); // one silent attempt per tab per panel session
 
 init();
 
@@ -74,6 +75,7 @@ async function setTab(tab) {
     closeDetail();
   }
   await refreshState();
+  await maybeAutoAttach(tab);
 }
 
 async function refreshState() {
@@ -81,6 +83,19 @@ async function refreshState() {
   attached = !!(result?.state?.tabs?.[String(tabId)]?.attached);
   meta = result?.meta || null;
   renderStatus();
+}
+
+// Start capture automatically when the panel sees a capturable tab.
+// One silent attempt per tab; explicit Cancel on the infobar (declined flag
+// in SW state) or a failed attach both stop retries. Manual Start overrides.
+async function maybeAutoAttach(tab) {
+  if (!tab || attached) return;
+  if (!/^https?:/i.test(tab.url || "")) return; // chrome:// etc. can't attach
+  if (autoAttachTried.has(tab.id)) return;
+  autoAttachTried.add(tab.id);
+  await send({ cmd: "attach", tabId: tab.id, auto: true });
+  await reloadEntries();
+  await refreshState();
 }
 
 // ---------------------------------------------------------------- data
@@ -134,7 +149,8 @@ function renderRows() {
   els.reqBody.replaceChildren(frag);
 }
 
-// Populate method/type dropdowns from captured data, preserving selection.
+// Populate method/type dropdowns from captured data. Selection survives
+// Clear/append — an option that's no longer in the data stays selectable.
 function updateFilterOptions() {
   fillSelect(els.methodFilter, uniq(entries.map((e) => e.method)));
   fillSelect(els.typeFilter, uniq(entries.map((e) => e.type)));
@@ -146,18 +162,22 @@ function uniq(arr) {
 
 function fillSelect(sel, values) {
   const current = sel.value;
-  const existing = [...sel.options].map((o) => o.value);
-  const wanted = ["", ...values];
-  if (existing.length === wanted.length && existing.every((v, i) => v === wanted[i])) return;
-  sel.replaceChildren(
-    ...wanted.map((v) => {
-      const o = document.createElement("option");
-      o.value = v;
-      o.textContent = v || sel.firstElementChild?.textContent || "All";
-      return o;
-    }),
-  );
-  sel.value = wanted.includes(current) ? current : "";
+  const existing = [...sel.options].filter((o) => o.value !== "").map((o) => o.value);
+  const missing = values.filter((v) => !existing.includes(v));
+  if (existing.length === values.length && missing.length === 0) return; // unchanged
+  const placeholder = document.createElement("option");
+  placeholder.value = "";
+  placeholder.textContent = sel.dataset.placeholder || "All";
+  const opts = [...sel.options]; // keep existing (incl. stale selection)
+  for (const v of missing) {
+    const o = document.createElement("option");
+    o.value = v;
+    o.textContent = v;
+    opts.push(o);
+  }
+  // Re-sort data options (placeholder + stale selections first is fine).
+  sel.replaceChildren(placeholder, ...opts.filter((o) => o.value !== ""));
+  sel.value = current; // never reset by Clear
 }
 
 function buildMatcher() {
@@ -249,7 +269,9 @@ function wireButtons() {
       if (attached) {
         await send({ cmd: "detach", tabId });
       } else {
-        await send({ cmd: "attach", tabId });
+        // Manual click overrides a previous user-cancel (declined flag).
+        autoAttachTried.delete(tabId);
+        await send({ cmd: "attach", tabId, force: true });
       }
     } catch (e) {
       showError(String(e.message || e));

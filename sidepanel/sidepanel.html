@@ -22,8 +22,8 @@
       <input id="filter" type="search" placeholder="Filter (text or /regex/)" />
     </div>
     <div class="toolbar-row">
-      <select id="methodFilter" title="Filter by method"><option value="">Method</option></select>
-      <select id="typeFilter" title="Filter by type"><option value="">Type</option></select>
+      <select id="methodFilter" title="Filter by method" data-placeholder="Method"><option value="">Method</option></select>
+      <select id="typeFilter" title="Filter by type" data-placeholder="Type"><option value="">Type</option></select>
       <select id="statusFilter" title="Filter by status">
         <option value="">Status</option>
         <option value="2xx">2xx</option>
@@ -71,6 +71,10 @@
           <span class="meta-label">URL</span>
           <span id="detailUrl" class="url-text"></span>
           <button id="copyUrlBtn" class="copy-btn" title="Copy URL"></button>
+        </div>
+        <div class="meta-row">
+          <span class="meta-label">Status</span>
+          <span id="detailSummary" class="summary-text"></span>
         </div>
       </div>
       <button id="closeDetail" title="Close">×</button>

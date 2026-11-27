@@ -264,6 +264,25 @@ button.primary {
   overflow: hidden;
 }
 
+.summary-text {
+  flex: 1;
+  min-width: 0;
+  color: var(--fg-dim);
+  font-size: 11px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.action-row {
+  display: flex;
+  gap: 6px;
+  margin-bottom: 8px;
+  align-items: center;
+}
+
+.action-row .spacer { flex: 1; }
+
 /* ---------------------------------------------------------------- copy */
 
 .copy-btn {

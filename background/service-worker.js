@@ -2,7 +2,7 @@
 
 import { CMD } from "./constants.js";
 import { attachAndEnable, detachAndDisable, handleDetached, handleDebuggerEvent, isAttached, reconcileAfterRestart } from "./cdp.js";
-import { getState, getEntries, getEntry, clearEntries, getEntryCount, getMeta, setMeta } from "./store.js";
+import { getState, getEntries, getEntry, clearEntries, getEntryCount, getMeta, setMeta, setTabState } from "./store.js";
 import { buildHar, buildJsonExport } from "./har.js";
 
 // Must run at top level: registering panel-open-on-icon-click.
@@ -20,10 +20,10 @@ chrome.debugger.onEvent.addListener((source, method, params) => {
   }
 });
 
-chrome.debugger.onDetach.addListener(async (source) => {
+chrome.debugger.onDetach.addListener(async (source, reason) => {
   if (!source || typeof source.tabId !== "number") return;
   // Authoritative detach: user clicked "Cancel" on the infobar, or tab closed.
-  await handleDetached(source.tabId);
+  await handleDetached(source.tabId, reason);
 });
 
 // ---------------------------------------------------------------- tabs
@@ -51,13 +51,20 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
 async function route(msg) {
   const tabId = msg.tabId;
   switch (msg.cmd) {
-    case CMD.ATTACH:
+    case CMD.ATTACH: {
+      const st = await getState();
+      const declined = st.tabs[String(tabId)]?.declined;
+      if (declined && !msg.force) return { skipped: true }; // user cancelled before; auto-attach stays away
       await attachAndEnable(tabId);
+      if (declined) await setTabState(tabId, { declined: false });
       await setMetaHost(tabId);
       return { state: await getState() };
+    }
 
     case CMD.DETACH:
       await detachAndDisable(tabId);
+      // Manual stop also blocks auto-attach (explicit Start re-enables).
+      await setTabState(tabId, { declined: true });
       return { state: await getState() };
 
     case CMD.CLEAR:
