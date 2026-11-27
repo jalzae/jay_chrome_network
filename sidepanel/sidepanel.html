@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <title>Network Capture</title>
+  <link rel="stylesheet" href="sidepanel.css" />
+</head>
+<body>
+  <header id="header">
+    <div class="tab-info">
+      <img id="favicon" alt="" width="16" height="16" />
+      <div class="tab-text">
+        <div id="tabTitle" class="tab-title" title="">—</div>
+        <div id="statusLine" class="status idle"><span class="dot"></span><span id="statusText">Idle</span></div>
+      </div>
+    </div>
+    <button id="toggleBtn" class="primary">Start capture</button>
+  </header>
+
+  <div id="toolbar">
+    <input id="filter" type="search" placeholder="Filter (text or /regex/)" />
+    <button id="clearBtn" title="Clear captured entries for this tab">Clear</button>
+    <button id="exportHarBtn" title="Export as HAR 1.2">HAR</button>
+    <button id="exportJsonBtn" title="Export raw JSON">JSON</button>
+  </div>
+
+  <div id="error" class="error hidden"></div>
+
+  <div id="list">
+    <table id="reqTable">
+      <thead>
+        <tr>
+          <th class="col-seq">#</th>
+          <th class="col-method">Method</th>
+          <th class="col-status">Status</th>
+          <th class="col-type">Type</th>
+          <th class="col-url">URL</th>
+          <th class="col-size">Size</th>
+          <th class="col-time">Time</th>
+        </tr>
+      </thead>
+      <tbody id="reqBody"></tbody>
+    </table>
+    <div id="empty" class="empty">No requests captured yet.<br />Press "Start capture", then reload or navigate.</div>
+  </div>
+
+  <div id="detail" class="hidden">
+    <div id="detailHead">
+      <div id="detailTitle"></div>
+      <button id="closeDetail" title="Close">×</button>
+    </div>
+    <div id="detailTabs">
+      <button data-tab="headers" class="active">Headers</button>
+      <button data-tab="request">Request</button>
+      <button data-tab="response">Response</button>
+    </div>
+    <div id="detailBody"></div>
+  </div>
+
+  <script type="module" src="sidepanel.js"></script>
+</body>
+</html>

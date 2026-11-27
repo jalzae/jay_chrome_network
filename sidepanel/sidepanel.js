@@ -1,0 +1,264 @@
+// Side panel controller: tracks active tab, renders entries, toggle + export.
+
+import { show as showDetail, close as closeDetail, refresh as refreshDetail } from "./detail.js";
+import { fmtBytes, fmtMs, statusClass } from "./format.js";
+
+const $ = (id) => document.getElementById(id);
+const els = {
+  favicon: $("favicon"),
+  tabTitle: $("tabTitle"),
+  statusLine: $("statusLine"),
+  statusText: $("statusText"),
+  toggleBtn: $("toggleBtn"),
+  filter: $("filter"),
+  clearBtn: $("clearBtn"),
+  exportHarBtn: $("exportHarBtn"),
+  exportJsonBtn: $("exportJsonBtn"),
+  error: $("error"),
+  reqBody: $("reqBody"),
+  empty: $("empty"),
+};
+
+let tabId = null; // active tab we're viewing
+let entries = [];
+let meta = null;
+let attached = false;
+let renderTimer = null;
+
+init();
+
+async function init() {
+  await trackActiveTab();
+  wireStorage();
+  wireButtons();
+}
+
+// ---------------------------------------------------------------- tab tracking
+
+async function trackActiveTab() {
+  const [tab] = await chrome.tabs.query({ active: true, lastFocusedWindow: true });
+  if (tab) await setTab(tab);
+
+  chrome.tabs.onActivated.addListener(async ({ tabId: id }) => {
+    await setTab(await getTab(id));
+  });
+  chrome.windows.onFocusChanged.addListener(async (windowId) => {
+    if (windowId === chrome.windows.WINDOW_ID_NONE) return;
+    const [tab] = await chrome.tabs.query({ active: true, lastFocusedWindow: true });
+    if (tab) await setTab(tab);
+  });
+  chrome.tabs.onUpdated.addListener(async (id, change) => {
+    if (id === tabId && (change.title || change.favIconUrl || change.url)) {
+      await setTab(await getTab(id));
+    }
+  });
+}
+
+async function getTab(id) {
+  try { return await chrome.tabs.get(id); } catch { return null; }
+}
+
+async function setTab(tab) {
+  if (!tab) return;
+  const changed = tab.id !== tabId;
+  tabId = tab.id;
+  els.tabTitle.textContent = tab.title || tab.url || `tab ${tab.id}`;
+  els.tabTitle.title = tab.url || "";
+  if (tab.favIconUrl) els.favicon.src = tab.favIconUrl;
+  else els.favicon.removeAttribute("src");
+  if (changed) {
+    await reloadEntries();
+    closeDetail();
+  }
+  await refreshState();
+}
+
+async function refreshState() {
+  const { result } = await send({ cmd: "getState", tabId });
+  attached = !!(result?.state?.tabs?.[String(tabId)]?.attached);
+  meta = result?.meta || null;
+  renderStatus();
+}
+
+// ---------------------------------------------------------------- data
+
+async function reloadEntries() {
+  const { result } = await send({ cmd: "getEntries", tabId });
+  entries = result?.entries || [];
+  scheduleRender();
+}
+
+function wireStorage() {
+  let pending = false;
+  chrome.storage.onChanged.addListener((changes, area) => {
+    if (area !== "local") return;
+    const tid = String(tabId);
+    const relevant = Object.keys(changes).some((k) => {
+      if (k === "state") return true;
+      if (k === `meta:${tid}`) return true;
+      return k.startsWith(`e:${tid}:`) || k === `idx:${tid}`;
+    });
+    if (!relevant || pending) return;
+    pending = true;
+    setTimeout(async () => {
+      pending = false;
+      await reloadEntries();
+      await refreshState();
+    }, 100);
+  });
+}
+
+// ---------------------------------------------------------------- render
+
+function scheduleRender() {
+  if (renderTimer) return;
+  renderTimer = setTimeout(() => {
+    renderTimer = null;
+    renderRows();
+  }, 100);
+}
+
+function renderRows() {
+  const filter = parseFilter(els.filter.value.trim());
+  const rows = filter ? entries.filter(filter) : entries;
+  els.empty.style.display = entries.length ? "none" : "block";
+
+  const frag = document.createDocumentFragment();
+  for (const e of rows) {
+    frag.appendChild(rowEl(e));
+  }
+  els.reqBody.replaceChildren(frag);
+}
+
+function rowEl(e) {
+  const tr = document.createElement("tr");
+  tr.dataset.seq = e.seq;
+  const cells = [
+    [e.seq, "col-seq"],
+    [e.method, "col-method method"],
+    [e.status || (e.error ? "✕" : "…"), `col-status status-code ${statusClass(e.status)}`],
+    [e.type, "col-type"],
+    [e.url, "col-url"],
+    [e.content?.size != null ? fmtBytes(e.content.size) : "—", "col-size"],
+    [e.time != null ? fmtMs(e.time) : "—", "col-time"],
+  ];
+  for (const [text, cls] of cells) {
+    const td = document.createElement("td");
+    td.className = cls;
+    td.textContent = text;
+    if (cls.includes("col-url")) td.title = e.url;
+    tr.appendChild(td);
+  }
+  tr.addEventListener("click", () => {
+    els.reqBody.querySelectorAll("tr.selected").forEach((r) => r.classList.remove("selected"));
+    tr.classList.add("selected");
+    showDetail(e);
+  });
+  return tr;
+}
+
+function parseFilter(raw) {
+  if (!raw) return null;
+  const m = raw.match(/^\/(.*)\/([imsu]*)$/);
+  try {
+    if (m) {
+      const re = new RegExp(m[1], m[2]);
+      return (e) => re.test(e.url) || re.test(e.method) || re.test(e.type) || re.test(String(e.status));
+    }
+    const lower = raw.toLowerCase();
+    return (e) =>
+      e.url.toLowerCase().includes(lower) ||
+      e.method.toLowerCase().includes(lower) ||
+      e.type.toLowerCase().includes(lower) ||
+      String(e.status).includes(lower);
+  } catch {
+    return null; // invalid regex - show unfiltered
+  }
+}
+
+function renderStatus() {
+  const line = els.statusLine;
+  line.className = "status";
+  if (attached) {
+    line.classList.add("capturing");
+    els.statusText.textContent = `Capturing (${entries.length})`;
+    els.toggleBtn.textContent = "Stop capture";
+  } else {
+    els.statusText.textContent = "Idle";
+    els.toggleBtn.textContent = "Start capture";
+  }
+}
+
+// ---------------------------------------------------------------- actions
+
+function wireButtons() {
+  els.toggleBtn.addEventListener("click", async () => {
+    hideError();
+    try {
+      if (attached) {
+        await send({ cmd: "detach", tabId });
+      } else {
+        await send({ cmd: "attach", tabId });
+      }
+    } catch (e) {
+      showError(String(e.message || e));
+    }
+    await reloadEntries();
+    await refreshState();
+  });
+
+  els.clearBtn.addEventListener("click", async () => {
+    await send({ cmd: "clear", tabId });
+    closeDetail();
+    await reloadEntries();
+    await refreshState();
+  });
+
+  els.filter.addEventListener("input", scheduleRender);
+
+  els.exportHarBtn.addEventListener("click", () => void exportData("har"));
+  els.exportJsonBtn.addEventListener("click", () => void exportData("json"));
+}
+
+async function exportData(kind) {
+  const { result, error } = await send({ cmd: kind === "har" ? "buildHar" : "buildJson", tabId });
+  if (error) return showError(error);
+  const text = JSON.stringify(kind === "har" ? result.har : result.json, null, 2);
+  const blob = new Blob([text], { type: kind === "har" ? "application/json" : "application/json" });
+  const host = (meta?.host || "capture").replace(/[^\w.-]+/g, "_");
+  const stamp = new Date().toISOString().replace(/[:T]/g, "-").slice(0, 19);
+  downloadBlob(blob, `capture-${host}-${stamp}.${kind}`);
+}
+
+function downloadBlob(blob, filename) {
+  const url = URL.createObjectURL(blob);
+  chrome.downloads.download({ url, filename, saveAs: true }, () => {
+    setTimeout(() => URL.revokeObjectURL(url), 10_000);
+  });
+}
+
+function showError(msg) {
+  els.error.textContent = msg;
+  els.error.classList.remove("hidden");
+  els.statusLine.className = "status error";
+  els.statusText.textContent = "Error";
+}
+
+function hideError() {
+  els.error.classList.add("hidden");
+}
+
+// Detail pane refreshes when a body lands for the selected row.
+chrome.storage.onChanged.addListener((changes, area) => {
+  if (area !== "local") return;
+  for (const key of Object.keys(changes)) {
+    const m = key.match(/^e:(\d+):(\d+)$/);
+    if (m && Number(m[1]) === tabId) void refreshDetail(Number(m[2]));
+  }
+});
+
+// ---------------------------------------------------------------- messaging
+
+function send(msg) {
+  return chrome.runtime.sendMessage(msg).catch((e) => ({ ok: false, error: String(e?.message || e) }));
+}

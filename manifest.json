@@ -1,0 +1,30 @@
+{
+  "manifest_version": 3,
+  "name": "Network Capture",
+  "version": "0.1.0",
+  "description": "Per-tab network traffic capture via CDP. Full request/response headers and bodies. Export as HAR 1.2 or JSON.",
+  "minimum_chrome_version": "114",
+  "permissions": [
+    "debugger",
+    "sidePanel",
+    "storage",
+    "unlimitedStorage",
+    "downloads",
+    "tabs"
+  ],
+  "background": {
+    "service_worker": "background/service-worker.js",
+    "type": "module"
+  },
+  "side_panel": {
+    "default_path": "sidepanel/sidepanel.html"
+  },
+  "action": {
+    "default_title": "Network Capture"
+  },
+  "icons": {
+    "16": "icons/icon16.png",
+    "48": "icons/icon48.png",
+    "128": "icons/icon128.png"
+  }
+}
