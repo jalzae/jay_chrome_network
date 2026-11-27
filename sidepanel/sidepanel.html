@@ -75,14 +75,18 @@
         <div class="meta-row">
           <span class="meta-label">Status</span>
           <span id="detailSummary" class="summary-text"></span>
+          <button id="copyStatusBtn" class="copy-btn" title="Copy status line"></button>
         </div>
       </div>
       <button id="closeDetail" title="Close">×</button>
     </div>
-    <div id="detailTabs">
-      <button data-tab="headers" class="active">Headers</button>
-      <button data-tab="request">Request</button>
-      <button data-tab="response">Response</button>
+    <div id="detailTabsBar">
+      <div id="detailTabs">
+        <button data-tab="headers" class="active">Headers</button>
+        <button data-tab="request">Request</button>
+        <button data-tab="response">Response</button>
+      </div>
+      <input id="detailSearch" type="search" placeholder="Search in detail…" />
     </div>
     <div id="detailBody"></div>
   </div>

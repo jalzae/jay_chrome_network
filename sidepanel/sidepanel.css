@@ -308,8 +308,38 @@ button.primary {
 .kv td.v .copy-btn { opacity: 0; }
 .kv tr:hover td.v .copy-btn { opacity: 1; }
 
-#detailTabs { display: flex; gap: 4px; padding: 5px 10px; border-bottom: 1px solid var(--border); flex: none; }
+#detailTabsBar {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 10px;
+  border-bottom: 1px solid var(--border);
+  flex: none;
+}
+
+#detailTabs { display: flex; gap: 4px; flex: none; }
 #detailTabs button.active { border-color: var(--accent); color: var(--accent); }
+
+#detailSearch {
+  flex: 1;
+  min-width: 0;
+  font: inherit;
+  font-size: 11px;
+  padding: 2px 8px;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  background: var(--bg);
+  color: var(--fg);
+}
+
+mark {
+  background: color-mix(in srgb, var(--warn) 45%, transparent);
+  color: inherit;
+  border-radius: 2px;
+  padding: 0 1px;
+}
+
+.match-count { color: var(--fg-dim); font-size: 11px; white-space: nowrap; }
 
 .subtabs {
   display: flex;

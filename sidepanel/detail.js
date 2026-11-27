@@ -12,6 +12,7 @@ const urlEl = document.getElementById("detailUrl");
 const summaryEl = document.getElementById("detailSummary");
 let currentEntry = null;
 let currentTab = "headers";
+let detailQuery = ""; // search inside Headers/Request/Response panes
 const subView = { request: "raw", response: "raw" }; // remembered across entries
 
 const COPY_SVG =
@@ -67,6 +68,7 @@ function renderHead() {
   summaryEl.title = summaryEl.textContent;
   wireCopy(document.getElementById("copyMethodBtn"), () => currentEntry?.method);
   wireCopy(document.getElementById("copyUrlBtn"), () => currentEntry?.url);
+  wireCopy(document.getElementById("copyStatusBtn"), () => summaryEl?.textContent);
 }
 
 // ---------------------------------------------------------------- tabs
@@ -163,26 +165,79 @@ function muted(text) {
   return d;
 }
 
+// ---------------------------------------------------------------- search helpers
+
+// Append `text` to parent, wrapping case-insensitive `query` hits in <mark>.
+function appendHighlighted(parent, text, query) {
+  if (!query) {
+    parent.appendChild(document.createTextNode(text));
+    return;
+  }
+  const lower = text.toLowerCase();
+  const q = query.toLowerCase();
+  let i = 0;
+  for (;;) {
+    const idx = lower.indexOf(q, i);
+    if (idx === -1) {
+      parent.appendChild(document.createTextNode(text.slice(i)));
+      return;
+    }
+    parent.appendChild(document.createTextNode(text.slice(i, idx)));
+    const mark = document.createElement("mark");
+    mark.textContent = text.slice(idx, idx + q.length);
+    parent.appendChild(mark);
+    i = idx + q.length;
+  }
+}
+
+function countMatches(text, query) {
+  if (!query) return 0;
+  const lower = text.toLowerCase();
+  const q = query.toLowerCase();
+  let count = 0;
+  let i = 0;
+  while ((i = lower.indexOf(q, i)) !== -1) {
+    count += 1;
+    i += q.length;
+  }
+  return count;
+}
+
+function matchBadge(text, query) {
+  const span = document.createElement("span");
+  span.className = "match-count";
+  if (!query) return span; // blank spacer keeps layout stable
+  const n = countMatches(text, query);
+  span.textContent = n ? `${n} match${n === 1 ? "" : "es"}` : "no match";
+  return span;
+}
+
 // ---------------------------------------------------------------- table builder (headers + json key-value)
 
-// rows: [key, value]; copies: null | "separate" (key+value buttons) | "value"
-function kvTable(title, rows, copies = "value") {
+// rows: [key, value]; copies: "separate" (key+value buttons) | "value".
+// `query` filters rows (key or value contains it) and highlights hits.
+// Returns null when every row is filtered out.
+function kvTable(title, rows, copies = "value", query = "") {
+  const q = query.toLowerCase();
+  const filtered = q ? rows.filter(([k, v]) => k.toLowerCase().includes(q) || v.toLowerCase().includes(q)) : rows;
+  if (query && filtered.length === 0) return null;
+
   const div = document.createElement("div");
   div.className = "kv";
   const h = document.createElement("h3");
   h.textContent = title;
   div.appendChild(h);
   const table = document.createElement("table");
-  for (const [k, v] of rows) {
+  for (const [k, v] of filtered) {
     const tr = document.createElement("tr");
     const tdH = document.createElement("td");
     tdH.className = "h";
-    tdH.textContent = k;
+    appendHighlighted(tdH, k, query);
     const tdV = document.createElement("td");
     tdV.className = "v";
     const text = document.createElement("span");
     text.className = "v-text";
-    text.textContent = v;
+    appendHighlighted(text, v, query);
     text.title = v;
     tdV.append(text);
     if (copies === "separate") {
@@ -214,12 +269,20 @@ function renderHeaders() {
   actions.appendChild(fetchBtn(e));
   actions.appendChild(curlBtn(e));
 
-  bodyEl.replaceChildren(
-    actions,
+  const sections = [
     kvTable("General", general),
-    kvTable("Response Headers", mergeResponseHeaders(e).map((h) => [h.name, h.value]), "separate"),
-    kvTable("Request Headers", mergeRequestHeaders(e).map((h) => [h.name, h.value]), "separate"),
-  );
+    kvTable("Response Headers", mergeResponseHeaders(e).map((h) => [h.name, h.value]), "separate", detailQuery),
+    kvTable("Request Headers", mergeRequestHeaders(e).map((h) => [h.name, h.value]), "separate", detailQuery),
+  ].filter(Boolean);
+
+  const frag = document.createDocumentFragment();
+  frag.appendChild(actions);
+  if (sections.length === 0) {
+    frag.appendChild(muted(`No rows matching "${detailQuery}"`));
+  } else {
+    for (const s of sections) frag.appendChild(s);
+  }
+  bodyEl.replaceChildren(frag);
 }
 
 // ---------------------------------------------------------------- request / response body panes
@@ -319,11 +382,20 @@ function renderBodyPane(pane, rawText, mime, extraActions) {
 
   if (view === "table" && hasJson) {
     const rows = jsonRows(parsed);
-    const wrap = document.createElement("div");
-    wrap.appendChild(kvTable(rows.length ? "Key / Value" : "", rows, "separate"));
-    bodyEl.replaceChildren(bar, actions, wrap);
+    const table = kvTable("Key / Value", rows, "separate", detailQuery);
+    if (table) {
+      bodyEl.replaceChildren(bar, actions, table);
+    } else {
+      bodyEl.replaceChildren(bar, actions, muted(`No rows matching "${detailQuery}"`));
+    }
   } else {
-    pre.textContent = view === "pretty" && hasJson ? pretty : rawText;
+    const shown = view === "pretty" && hasJson ? pretty : rawText;
+    if (detailQuery) {
+      appendHighlighted(pre, shown, detailQuery);
+      actions.insertBefore(matchBadge(shown, detailQuery), actions.firstChild);
+    } else {
+      pre.textContent = shown;
+    }
     bodyEl.replaceChildren(bar, actions, pre);
   }
 }
@@ -424,5 +496,10 @@ for (const btn of document.querySelectorAll("#detailTabs button")) {
     render();
   });
 }
+
+document.getElementById("detailSearch").addEventListener("input", (ev) => {
+  detailQuery = ev.target.value.trim();
+  render();
+});
 
 document.getElementById("closeDetail").addEventListener("click", close);
