@@ -27,7 +27,7 @@ let entries = [];
 let meta = null;
 let attached = false;
 let renderTimer = null;
-const autoAttachTried = new Set(); // one silent attempt per tab per panel session
+let autoAttachDone = false; // capture auto-starts ONCE, for the tab open at panel launch
 
 init();
 
@@ -85,14 +85,14 @@ async function refreshState() {
   renderStatus();
 }
 
-// Start capture automatically when the panel sees a capturable tab.
-// One silent attempt per tab; explicit Cancel on the infobar (declined flag
-// in SW state) or a failed attach both stop retries. Manual Start overrides.
+// Capture auto-starts once — for the tab that was active when the panel
+// opened. Other tabs stay Idle until the user presses Start on that tab
+// (each tab is attached individually; capture data never crosses tabs).
 async function maybeAutoAttach(tab) {
   if (!tab || attached) return;
+  if (autoAttachDone) return;
+  autoAttachDone = true;
   if (!/^https?:/i.test(tab.url || "")) return; // chrome:// etc. can't attach
-  if (autoAttachTried.has(tab.id)) return;
-  autoAttachTried.add(tab.id);
   await send({ cmd: "attach", tabId: tab.id, auto: true });
   await reloadEntries();
   await refreshState();
@@ -270,7 +270,6 @@ function wireButtons() {
         await send({ cmd: "detach", tabId });
       } else {
         // Manual click overrides a previous user-cancel (declined flag).
-        autoAttachTried.delete(tabId);
         await send({ cmd: "attach", tabId, force: true });
       }
     } catch (e) {

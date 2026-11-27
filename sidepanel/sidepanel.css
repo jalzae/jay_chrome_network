@@ -311,6 +311,19 @@ button.primary {
 #detailTabs { display: flex; gap: 4px; padding: 5px 10px; border-bottom: 1px solid var(--border); flex: none; }
 #detailTabs button.active { border-color: var(--accent); color: var(--accent); }
 
+.subtabs {
+  display: flex;
+  gap: 4px;
+  margin-bottom: 8px;
+}
+
+.subtabs button {
+  padding: 1px 10px;
+  font-size: 11px;
+}
+
+.subtabs button.active { border-color: var(--accent); color: var(--accent); }
+
 #detailBody {
   flex: 1;
   overflow: auto;
