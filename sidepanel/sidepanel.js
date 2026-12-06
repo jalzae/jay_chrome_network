@@ -231,12 +231,21 @@ function parseTextFilter(raw) {
 function rowEl(e) {
   const tr = document.createElement("tr");
   tr.dataset.seq = e.seq;
+  let origin = "", path = e.url;
+  try {
+    const u = new URL(e.url);
+    if (u.origin && u.origin !== "null") {
+      origin = u.origin;
+      path = e.url.slice(u.origin.length) || "/";
+    }
+  } catch { /* opaque URL - show verbatim in path column */ }
   const cells = [
     [e.seq, "col-seq"],
     [e.method, "col-method method"],
     [e.status || (e.error ? "✕" : "…"), `col-status status-code ${statusClass(e.status)}`],
     [e.type, "col-type"],
-    [e.url, "col-url"],
+    [origin, "col-base"],
+    [path, "col-url"],
     [e.content?.size != null ? fmtBytes(e.content.size) : "—", "col-size"],
     [e.time != null ? fmtMs(e.time) : "—", "col-time"],
   ];
@@ -244,6 +253,7 @@ function rowEl(e) {
     const td = document.createElement("td");
     td.className = cls;
     td.textContent = text;
+    if (cls.includes("col-base")) td.title = origin;
     if (cls.includes("col-url")) td.title = e.url;
     tr.appendChild(td);
   }

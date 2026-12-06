@@ -183,12 +183,13 @@ button.primary {
 #reqTable tbody tr:hover { background: var(--bg-alt); }
 #reqTable tbody tr.selected { background: color-mix(in srgb, var(--accent) 14%, transparent); }
 
-.col-seq { width: 44px; }
-.col-method { width: 62px; }
-.col-status { width: 52px; }
-.col-type { width: 70px; }
-.col-size { width: 62px; }
-.col-time { width: 62px; }
+.col-seq { width: 36px; }
+.col-method { width: 58px; }
+.col-status { width: 48px; }
+.col-type { width: 62px; }
+.col-base { width: 108px; color: var(--fg-dim); }
+.col-size { width: 54px; }
+.col-time { width: 54px; }
 /* .col-url gets the rest */
 
 .method { font-weight: 600; }
