@@ -149,11 +149,19 @@ function renderRows() {
   els.reqBody.replaceChildren(frag);
 }
 
+// Dropdowns always show the standard lists; anything else seen in captured
+// data (e.g. a custom method or resource type) gets merged in as it appears.
+const METHODS = ["CONNECT", "DELETE", "GET", "HEAD", "OPTIONS", "PATCH", "POST", "PUT"];
+const TYPES = [
+  "Document", "Stylesheet", "Script", "Image", "Media", "Font",
+  "XHR", "Fetch", "EventSource", "WebSocket", "Manifest", "Preflight", "Other",
+];
+
 // Populate method/type dropdowns from captured data. Selection survives
 // Clear/append — an option that's no longer in the data stays selectable.
 function updateFilterOptions() {
-  fillSelect(els.methodFilter, uniq(entries.map((e) => e.method)));
-  fillSelect(els.typeFilter, uniq(entries.map((e) => e.type)));
+  fillSelect(els.methodFilter, uniq([...METHODS, ...entries.map((e) => e.method)]));
+  fillSelect(els.typeFilter, uniq([...TYPES, ...entries.map((e) => e.type)]));
 }
 
 function uniq(arr) {

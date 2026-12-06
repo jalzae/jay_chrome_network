@@ -243,7 +243,7 @@ button.primary {
 
 .meta-label {
   flex: none;
-  width: 44px;
+  width: 56px;
   color: var(--fg-dim);
   font-size: 11px;
   text-transform: uppercase;
@@ -262,6 +262,11 @@ button.primary {
   word-break: break-all;
   max-height: 3em;
   overflow: hidden;
+}
+
+.url-text.base {
+  font-weight: 500;
+  color: var(--fg-dim);
 }
 
 .summary-text {

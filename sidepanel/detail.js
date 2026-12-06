@@ -8,6 +8,7 @@ import { prettyJson, base64ToText, toDataUrl, fmtBytes, fmtMs } from "./format.j
 
 const bodyEl = document.getElementById("detailBody");
 const methodEl = document.getElementById("detailMethod");
+const baseUrlEl = document.getElementById("detailBaseUrl");
 const urlEl = document.getElementById("detailUrl");
 const summaryEl = document.getElementById("detailSummary");
 let currentEntry = null;
@@ -52,6 +53,10 @@ export async function refresh(seq) {
 function renderHead() {
   const e = currentEntry;
   methodEl.textContent = e.method;
+  let origin = "";
+  try { origin = new URL(e.url).origin; } catch { /* opaque URL - leave blank */ }
+  baseUrlEl.textContent = origin;
+  baseUrlEl.title = origin;
   urlEl.textContent = e.url;
   urlEl.title = e.url;
   summaryEl.textContent =
@@ -67,6 +72,9 @@ function renderHead() {
       .join(" · ");
   summaryEl.title = summaryEl.textContent;
   wireCopy(document.getElementById("copyMethodBtn"), () => currentEntry?.method);
+  wireCopy(document.getElementById("copyBaseUrlBtn"), () => {
+    try { return new URL(currentEntry?.url || "").origin; } catch { return null; }
+  });
   wireCopy(document.getElementById("copyUrlBtn"), () => currentEntry?.url);
   wireCopy(document.getElementById("copyStatusBtn"), () => summaryEl?.textContent);
 }
